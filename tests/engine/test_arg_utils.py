@@ -766,12 +766,13 @@ def test_parallel_group_sizes_cli():
     assert args.decode_context_parallel_group_sizes == {"indexer": 2}
 
 
-def test_vocab_parallel_group_sizes_cli():
+@pytest.mark.parametrize("tp", ["2", "02", "+2"])
+def test_vocab_parallel_group_sizes_cli(tp):
     parser = EngineArgs.add_cli_args(FlexibleArgumentParser())
     args = parser.parse_args(
         [
             "-tp",
-            "2",
+            tp,
             "-pcp",
             "2",
             "-dp",

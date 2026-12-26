@@ -1759,11 +1759,38 @@ def get_pcp_tp_group() -> GroupCoordinator | None:
     return _PCP_TP_GROUP
 
 
+def check_vocab_parallel_groups_used() -> None:
+    """Check vocabulary sharding before loading weights on each pipeline stage."""
+    if not _TP_BY_GROUP:
+        return
+    from vllm.config.parallel import VOCAB_PARALLEL_GROUPS, ParallelGroup
+
+    for group in VOCAB_PARALLEL_GROUPS:
+        if group not in _TP_BY_GROUP or ("tp", group) in _QUERIED_GROUPS:
+            continue
+        pp = get_pp_group()
+        if group is ParallelGroup.EMBED_TOKENS and not pp.is_first_rank:
+            continue
+        if group is ParallelGroup.LM_HEAD and not pp.is_last_rank:
+            continue
+        message = f"No layer uses -tp.{group} {_TP_BY_GROUP[group].world_size}."
+        if pp.world_size == 1:
+            raise ValueError(message)
+        logger.warning_once(message)
+
+
 def check_parallel_groups_used(
     model: torch.nn.Module, parallel_config: "ParallelConfig"
 ) -> None:
     """Raise if no layer of `model` uses a group with a size of its own."""
-    tp = {name: group.world_size for name, group in _TP_BY_GROUP.items()}
+    from vllm.config.parallel import VOCAB_PARALLEL_GROUPS
+
+    check_vocab_parallel_groups_used()
+    tp = {
+        name: group.world_size
+        for name, group in _TP_BY_GROUP.items()
+        if name not in VOCAB_PARALLEL_GROUPS
+    }
     pcp = {name: group.world_size for name, group in _PCP_BY_GROUP.items()}
     if parallel_config._pcp_attention_auto:
         pcp.pop("attention", None)
